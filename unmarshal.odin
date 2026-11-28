@@ -37,7 +37,7 @@ unmarshal_any :: proc(data: []byte, v: any, allocator := context.allocator) -> U
 		return .Non_Pointer_Parameter
 	}
 
-	ti_named, ti_named_ok := ti.variant.(reflect.Type_Info_Named)
+	ti_named, ti_named_ok := ti.variant.(^reflect.Type_Info_Named)
 	filename: string
 	if ti_named_ok do filename = ti_named.name
 
@@ -48,7 +48,7 @@ unmarshal_any :: proc(data: []byte, v: any, allocator := context.allocator) -> U
 
 	v = any {
 		data = (^rawptr)(v.data)^,
-		id   = ti.variant.(reflect.Type_Info_Pointer).elem.id,
+		id   = ti.variant.(^reflect.Type_Info_Pointer).elem.id,
 	}
 	if err := unmarshal_table(v, table); err != nil {
 		return err
@@ -149,7 +149,7 @@ assign_int :: proc(val: any, i: $T) -> bool {
 			}
 			t := runtime.type_info_base(ti)
 			#partial switch info in t.variant {
-			case runtime.Type_Info_Integer:
+			case ^runtime.Type_Info_Integer:
 				switch info.endianness {
 				case .Platform:
 					return false
@@ -163,7 +163,7 @@ assign_int :: proc(val: any, i: $T) -> bool {
 		}
 
 		ti := type_info_of(v.id)
-		if info, ok := ti.variant.(runtime.Type_Info_Bit_Set); ok {
+		if info, ok := ti.variant.(^runtime.Type_Info_Bit_Set); ok {
 			do_byte_swap := is_bit_set_different_endian_to_platform(info.underlying)
 			switch ti.size * 8 {
 			case 0: // no-op.
@@ -305,7 +305,7 @@ unmarshal_string_token :: proc(val: any, str: string, ti: ^reflect.Type_Info) ->
 	}
 
 	#partial switch variant in ti.variant {
-	case reflect.Type_Info_Enum:
+	case ^reflect.Type_Info_Enum:
 		for name, i in variant.names {
 			if name == str {
 				assign_int(val, variant.values[i])
@@ -314,7 +314,7 @@ unmarshal_string_token :: proc(val: any, str: string, ti: ^reflect.Type_Info) ->
 		}
 		return true
 
-	case reflect.Type_Info_Integer:
+	case ^reflect.Type_Info_Integer:
 		i := strconv.parse_i128(str) or_return
 		if assign_int(val, i) {
 			return true
@@ -323,7 +323,7 @@ unmarshal_string_token :: proc(val: any, str: string, ti: ^reflect.Type_Info) ->
 			return true
 		}
 
-	case reflect.Type_Info_Float:
+	case ^reflect.Type_Info_Float:
 		f := strconv.parse_f64(str) or_return
 		if assign_int(val, f) {
 			return true
@@ -341,7 +341,7 @@ unmarshal_value :: proc(dest: any, value: Type) -> (err: Unmarshal_Error) {
 	dest := dest
 	ti := reflect.type_info_base(type_info_of(dest.id))
 
-	if u, ok := ti.variant.(reflect.Type_Info_Union); ok {
+	if u, ok := ti.variant.(^reflect.Type_Info_Union); ok {
 		// NOTE: If it's a union with only one variant, then treat it as that variant
 		if len(u.variants) == 1 {
 			variant := u.variants[0]
@@ -444,7 +444,7 @@ unmarshal_list :: proc(dest: any, list: ^List) -> Unmarshal_Error {
 	ti := reflect.type_info_base(type_info_of(dest.id))
 
 	#partial switch t in ti.variant {
-	case reflect.Type_Info_Slice:
+	case ^reflect.Type_Info_Slice:
 		raw := cast(^mem.Raw_Slice)dest.data
 		data, data_ok := mem.alloc_bytes(t.elem.size * len(list), t.elem.align, list.allocator)
 		if data_ok != .None {
@@ -455,7 +455,7 @@ unmarshal_list :: proc(dest: any, list: ^List) -> Unmarshal_Error {
 
 		return assign_list(raw.data, t.elem, list)
 
-	case reflect.Type_Info_Dynamic_Array:
+	case ^reflect.Type_Info_Dynamic_Array:
 		raw := cast(^mem.Raw_Dynamic_Array)dest.data
 		data, data_ok := mem.alloc_bytes(t.elem.size * len(list), t.elem.align, list.allocator)
 		if data_ok != .None {
@@ -466,7 +466,7 @@ unmarshal_list :: proc(dest: any, list: ^List) -> Unmarshal_Error {
 		raw.allocator = context.allocator
 		return assign_list(raw.data, t.elem, list)
 
-	case reflect.Type_Info_Fixed_Capacity_Dynamic_Array:
+	case ^reflect.Type_Info_Fixed_Capacity_Dynamic_Array:
 		if len(list) > t.capacity {
 			return .Unsupported_Type	
 		}
@@ -476,21 +476,21 @@ unmarshal_list :: proc(dest: any, list: ^List) -> Unmarshal_Error {
 		len_val^ = len(list)
 		return assign_list(rawptr(base_ptr), t.elem, list)
 
-	case reflect.Type_Info_Array:
+	case ^reflect.Type_Info_Array:
 		// NOTE(bill): Allow lengths which are less than the dst array
 		if len(list) > t.count {
 			return .Unsupported_Type
 		}
 		return assign_list(dest.data, t.elem, list)
 
-	case reflect.Type_Info_Enumerated_Array:
+	case ^reflect.Type_Info_Enumerated_Array:
 		// NOTE(bill): Allow lengths which are less than the dst array
 		if len(list) > t.count {
 			return .Unsupported_Type
 		}
 		return assign_list(dest.data, t.elem, list)
 
-	case reflect.Type_Info_Complex:
+	case ^reflect.Type_Info_Complex:
 		// NOTE(bill): Allow lengths which are less than the dst array
 		if len(list) > 2 {
 			return .Unsupported_Type
@@ -521,7 +521,7 @@ unmarshal_table :: proc(v: any, table: ^Table) -> Unmarshal_Error {
     if table == nil { return .Invalid_Parameter }
 
 	#partial switch t in ti.variant {
-	case reflect.Type_Info_Struct:
+	case ^reflect.Type_Info_Struct:
 		if .raw_union in t.flags {
 			return .Unsupported_Type
 		}
@@ -560,7 +560,7 @@ unmarshal_table :: proc(v: any, table: ^Table) -> Unmarshal_Error {
 				found: bool,
 			) {
 				for field in reflect.struct_fields_zipped(parent) {
-					if field.is_using && field.name == "_" {
+					if .Using in field.flags && field.name == "_" {
 						offset, type, found = check_children_using_fields(key, field.type.id)
 						if found {
 							offset += field.offset
@@ -602,7 +602,7 @@ unmarshal_table :: proc(v: any, table: ^Table) -> Unmarshal_Error {
 			}
 		}
 
-	case reflect.Type_Info_Map:
+	case ^reflect.Type_Info_Map:
 		if !reflect.is_string(t.key) && !reflect.is_integer(t.key) {
 			return .Unsupported_Type
 		}
@@ -652,7 +652,7 @@ unmarshal_table :: proc(v: any, table: ^Table) -> Unmarshal_Error {
 			}
 		}
 
-    case reflect.Type_Info_Pointer:
+    case ^reflect.Type_Info_Pointer:
         v = reflect.deref(v)
         return unmarshal_table(v, table)
 
